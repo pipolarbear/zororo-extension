@@ -38,6 +38,7 @@ lives in `chrome.storage.local`.
 | **Catalog cache** | A temporary cached list of ororo titles, used to check availability |
 | **Telemetry salt** | A random local secret used to derive the rotating anonymous id (never transmitted) |
 | **Custom panel icon** | An optional image or URL you choose for the collapsed panel, stored only on this device |
+| **Panel error log** | The last 10 panel errors with API context, kept locally for diagnostics |
 
 ### Anonymous usage statistics (Chrome only)
 
@@ -60,7 +61,8 @@ What is sent, and when:
   login prompt (title, media type, IMDb id), and support, review, feedback,
   crypto, the Rated tab and its sort/remove, and import/export (no content
   details); panel collapse/expand; review-prompt actions; and error categories
-  (auth, free-limit, not-found, API) with the page title and media type; plus a
+  (auth, free-limit, not-found, API) with the page title, media type, API step,
+  HTTP status, exception class, and truncated error/response details; plus a
   one-time event when you disable this.
 - **Identifier:** a **rotating** anonymous id. A random secret is generated and
   stored only on your device; the id sent is an HMAC of that secret with the
@@ -85,11 +87,15 @@ months (730 days), then deleted automatically.
 
 If you enable **Debug → Capture local telemetry diagnostics**, the extension
 keeps a local log of telemetry delivery phases (including error messages and
-HTTP status codes) in `chrome.storage.local`. This log never leaves your device,
-is not part of the usage statistics, and is deleted when you uninstall the
-extension or clear its data. **Export diagnostics** saves it to a file; after
-repeated delivery failures the extension may also write it to your Downloads
-folder (at most once per hour).
+HTTP status codes) in `chrome.storage.local`. The last 10 panel errors (API
+step, status, exception class, and truncated message/response details) are also
+kept locally, so a rare failure can still be exported later; when **Anonymous
+usage stats** is enabled, the same details are included in the error event. The
+local logs never leave your device as files, are not part of the usage
+statistics, and are deleted when you uninstall the extension or clear its data.
+**Export diagnostics** saves both logs to a file; after repeated delivery
+failures the extension may also write the delivery log to your Downloads folder
+(at most once per hour).
 
 ### Network requests
 

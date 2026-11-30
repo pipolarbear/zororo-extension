@@ -135,3 +135,30 @@ WHERE event = 'rating'
   AND COALESCE(channel, 'store') <> 'dev'
 GROUP BY 1, 2
 ORDER BY n DESC;
+
+-- Error breakdown with API context.
+SELECT action,
+       COALESCE(api, '') AS api,
+       COALESCE(http_status, 0) AS status,
+       COALESCE(reason, '') AS reason,
+       COALESCE(err_name, '') AS err_name,
+       COUNT(*) AS n
+FROM events
+WHERE event = 'error'
+  AND COALESCE(channel, 'store') <> 'dev'
+GROUP BY 1, 2, 3, 4, 5
+ORDER BY n DESC;
+
+-- Recent errors with captured message, stack and response snippet.
+SELECT ts,
+       action,
+       api,
+       http_status,
+       reason,
+       err_name,
+       json_extract(props, '$.err') AS err,
+       json_extract(props, '$.body') AS body
+FROM events
+WHERE event = 'error'
+ORDER BY ts DESC
+LIMIT 20;

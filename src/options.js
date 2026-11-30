@@ -26,8 +26,10 @@ const DEFAULTS = {
 /* @telemetry-start */
 let lastConfig = null;
 async function exportDiagnostics() {
-  const { telemetryDiag = [] } = await chrome.storage.local.get({ telemetryDiag: [] });
-  const blob = new Blob([JSON.stringify(telemetryDiag, null, 2)], { type: "application/json" });
+  const { telemetryDiag = [], panelErrors = [] } =
+    await chrome.storage.local.get({ telemetryDiag: [], panelErrors: [] });
+  const payload = { exportedAt: new Date().toISOString(), telemetryDiag, panelErrors };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

@@ -54,6 +54,86 @@ const PANEL_STATE_KEY = "zororoPanelState";
     return svg;
   }
 
+  // Error-context helpers. They label which request or render step failed and
+  // attach a truncated message/stack/response snippet for diagnosis.
+  function bodySnippet(text) {
+    return String(text || "")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 200);
+  }
+
+  function errorMeta(err, meta) {
+    try {
+      if (err && !err.telemetry) {
+        err.telemetry = {
+          err: String((err && err.message) || "").slice(0, 160),
+          stack: String((err && err.stack) || "").slice(0, 300),
+          online: typeof navigator !== "undefined" ? navigator.onLine : null,
+          ...meta,
+        };
+      }
+    } catch { }
+    return err;
+  }
+
+  async function apiFetch(label, url, init) {
+    try {
+      return await fetch(url, init);
+    } catch (e) {
+      throw errorMeta(new TypeError("NETWORK"), {
+        api: label, reason: "network", err_name: String((e && e.name) || ""),
+        err: String((e && e.message) || "network").slice(0, 160),
+      });
+    }
+  }
+
+  async function readJson(resp, label) {
+    let text = "";
+    try {
+      text = await resp.text();
+      return JSON.parse(text);
+    } catch (e) {
+      throw errorMeta(new SyntaxError("BAD_JSON"), {
+        api: label, reason: "bad_json", http_status: resp.status,
+        err_name: String((e && e.name) || ""),
+        err: String((e && e.message) || "").slice(0, 160),
+        body: bodySnippet(text),
+      });
+    }
+  }
+
+  async function httpError(label, resp) {
+    let body = "";
+    try { body = bodySnippet(await resp.text()); } catch { }
+    return errorMeta(new Error("API_" + resp.status), {
+      api: label, reason: "http", http_status: resp.status, body,
+    });
+  }
+
+  async function step(label, fn) {
+    try {
+      return await fn();
+    } catch (e) {
+      throw errorMeta(e, { api: label, reason: "render", err_name: String((e && e.name) || "") });
+    }
+  }
+
+  // Local-only ring buffer for panel errors. Works in both builds and even when
+  // telemetry is off, so a rare failure can still be exported later.
+  function logPanelError(entry) {
+    try {
+      chrome.storage.local.get({ panelErrors: [] }, (d) => {
+        const log = Array.isArray(d.panelErrors) ? d.panelErrors : [];
+        log.push({ at: new Date().toISOString(), ...entry });
+        chrome.storage.local.set({ panelErrors: log.slice(-10) });
+      });
+    } catch { }
+  }
+
   async function loadSortState() {
     const data = await chrome.storage.local.get({ watchedSortMode: "date", watchedSortAsc: false });
     sortState.mode = data.watchedSortMode;
@@ -785,13 +865,13 @@ const PANEL_STATE_KEY = "zororoPanelState";
 
   async function initShow(titleEl, subEl, bodyEl, watchedEl, statusBar, errorEl, extLinksEl) {
     try {
-      const resp = await fetch("/api/v2/shows", { credentials: "include" });
+      const resp = await apiFetch("catalog", "/api/v2/shows", { credentials: "include" });
       if (!resp.ok) {
         if (resp.status === 401) throw new Error("AUTH_FAILED");
         if (resp.status === 402) throw new Error("FREE_LIMIT");
-        throw new Error("API_" + resp.status);
+        throw await httpError("catalog", resp);
       }
-      const data = await resp.json();
+      const data = await readJson(resp, "catalog");
       const shows = data.shows || [];
       const show = shows.find((s) => slugify(s.name) === slug) || shows[0];
       if (!show) throw new Error("SHOW_NOT_FOUND");
@@ -802,9 +882,9 @@ const PANEL_STATE_KEY = "zororoPanelState";
 
       titleEl.textContent = showName;
 
-      const detail = await fetch("/api/v2/shows/" + showId, { credentials: "include" });
-      if (!detail.ok) throw new Error("API_" + detail.status);
-      const showData = await detail.json();
+      const detail = await apiFetch("show.detail", "/api/v2/shows/" + showId, { credentials: "include" });
+      if (!detail.ok) throw await httpError("show.detail", detail);
+      const showData = await readJson(detail, "show.detail");
 
       if (!posterUrl) posterUrl = tryGetPosterFromData(showData);
       if (!posterUrl) posterUrl = tryGetPoster();
@@ -815,11 +895,13 @@ const PANEL_STATE_KEY = "zororoPanelState";
       seasons = Array.from(seasonSet).sort((a, b) => a - b);
 
       subEl.textContent = t("episodesCount", { count: episodes.length, seasons: seasons.length });
-      await renderDownloadSection(bodyEl, titleEl, subEl, watchedEl, statusBar, errorEl);
-      await refreshGlobalRating("show_" + showId, showId);
-      const watchedAfter = await loadWatched();
-      const finalEntry = watchedAfter.find((w) => w.id === "show_" + showId) || null;
-      buildWatchedSection(watchedEl, "show_" + showId, showName, finalEntry);
+      await step("render.download", () => renderDownloadSection(bodyEl, titleEl, subEl, watchedEl, statusBar, errorEl));
+      await step("render.rating", () => refreshGlobalRating("show_" + showId, showId));
+      await step("render.watched", async () => {
+        const watchedAfter = await loadWatched();
+        const finalEntry = watchedAfter.find((w) => w.id === "show_" + showId) || null;
+        buildWatchedSection(watchedEl, "show_" + showId, showName, finalEntry);
+      });
     const years = episodes.map(episodeYear).filter((y) => y);
     const minYear = years.length ? Math.min(...years) : null;
     try { await renderExternalLinks(extLinksEl, showName, minYear, false); } catch {}
@@ -829,12 +911,44 @@ const PANEL_STATE_KEY = "zororoPanelState";
         FREE_LIMIT: t("freeLimit"),
         SHOW_NOT_FOUND: t("showNotFound"),
       };
+      const meta = (err && err.telemetry) || null;
+      const detail = {
+        err: (meta && meta.err) || String((err && err.message) || "").slice(0, 160),
+        stack: (meta && meta.stack) || String((err && err.stack) || "").slice(0, 300),
+        body: (meta && meta.body) || "",
+        online: typeof navigator !== "undefined" ? navigator.onLine : null,
+      };
+      const action =
+        err.message === "AUTH_FAILED" ? "auth_failed" :
+        err.message === "FREE_LIMIT" ? "free_limit" :
+        err.message === "SHOW_NOT_FOUND" ? "show_not_found" :
+        !meta ? "unexpected_error" :
+        meta.reason === "render" ? "render_error" : "api_error";
+      logPanelError({
+        surface: "ororo",
+        media_type: "show",
+        title: showName || slug || "",
+        slug,
+        show_id: showId == null ? "" : String(showId),
+        action,
+        api: meta ? meta.api : "panel.init",
+        reason: meta ? meta.reason : "unexpected",
+        http_status: meta ? meta.http_status : null,
+        err_name: meta ? meta.err_name : String((err && err.name) || ""),
+        ...detail,
+      });
       /* @telemetry-start */
       tel("error", {
-        action: err.message === "AUTH_FAILED" ? "auth_failed" : err.message === "FREE_LIMIT" ? "free_limit" : err.message === "SHOW_NOT_FOUND" ? "show_not_found" : "api_error",
+        action,
         surface: "ororo",
         title: showName || slug || "",
         media_type: "show",
+        show_id: showId == null ? "" : String(showId),
+        api: meta ? meta.api : "panel.init",
+        reason: meta ? meta.reason : "unexpected",
+        http_status: meta ? meta.http_status : undefined,
+        err_name: meta ? meta.err_name : String((err && err.name) || ""),
+        props: detail,
       });
       /* @telemetry-end */
       errorEl.textContent = msgs[err.message] || t("loadFailed") + ": " + err.message;
@@ -845,13 +959,13 @@ const PANEL_STATE_KEY = "zororoPanelState";
 
   async function initMovie(titleEl, subEl, bodyEl, watchedEl, statusBar, errorEl, extLinksEl) {
     try {
-      const resp = await fetch("/api/v2/shows", { credentials: "include" });
+      const resp = await apiFetch("catalog", "/api/v2/shows", { credentials: "include" });
       if (!resp.ok) {
         if (resp.status === 401) throw new Error("AUTH_FAILED");
         if (resp.status === 402) throw new Error("FREE_LIMIT");
-        throw new Error("API_" + resp.status);
+        throw await httpError("catalog", resp);
       }
-      const data = await resp.json();
+      const data = await readJson(resp, "catalog");
       const shows = data.shows || [];
       const movie = shows.find((s) => slugify(s.name) === slug);
       if (movie) {
@@ -862,9 +976,9 @@ const PANEL_STATE_KEY = "zororoPanelState";
 
         titleEl.textContent = showName;
 
-        const detail = await fetch("/api/v2/shows/" + showId, { credentials: "include" });
-        if (!detail.ok) throw new Error("API_" + detail.status);
-        const showData = await detail.json();
+        const detail = await apiFetch("movie.detail", "/api/v2/shows/" + showId, { credentials: "include" });
+        if (!detail.ok) throw await httpError("movie.detail", detail);
+        const showData = await readJson(detail, "movie.detail");
 
         if (!posterUrl) posterUrl = tryGetPosterFromData(showData);
         if (!posterUrl) posterUrl = tryGetPoster();
@@ -874,12 +988,43 @@ const PANEL_STATE_KEY = "zororoPanelState";
         AUTH_FAILED: t("authFailed"),
         FREE_LIMIT: t("freeLimit"),
       };
+      const meta = (err && err.telemetry) || null;
+      const detail = {
+        err: (meta && meta.err) || String((err && err.message) || "").slice(0, 160),
+        stack: (meta && meta.stack) || String((err && err.stack) || "").slice(0, 300),
+        body: (meta && meta.body) || "",
+        online: typeof navigator !== "undefined" ? navigator.onLine : null,
+      };
+      const action =
+        err.message === "AUTH_FAILED" ? "auth_failed" :
+        err.message === "FREE_LIMIT" ? "free_limit" :
+        !meta ? "unexpected_error" :
+        meta.reason === "render" ? "render_error" : "api_error";
+      logPanelError({
+        surface: "ororo",
+        media_type: "movie",
+        title: showName || slug || "",
+        slug,
+        show_id: showId == null ? "" : String(showId),
+        action,
+        api: meta ? meta.api : "panel.init",
+        reason: meta ? meta.reason : "unexpected",
+        http_status: meta ? meta.http_status : null,
+        err_name: meta ? meta.err_name : String((err && err.name) || ""),
+        ...detail,
+      });
       /* @telemetry-start */
       tel("error", {
-        action: err.message === "AUTH_FAILED" ? "auth_failed" : err.message === "FREE_LIMIT" ? "free_limit" : "api_error",
+        action,
         surface: "ororo",
         title: showName || slug || "",
         media_type: "movie",
+        show_id: showId == null ? "" : String(showId),
+        api: meta ? meta.api : "panel.init",
+        reason: meta ? meta.reason : "unexpected",
+        http_status: meta ? meta.http_status : undefined,
+        err_name: meta ? meta.err_name : String((err && err.name) || ""),
+        props: detail,
       });
       /* @telemetry-end */
       errorEl.textContent = msgs[err.message] || t("loadFailed") + ": " + err.message;

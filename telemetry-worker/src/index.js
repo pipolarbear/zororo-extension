@@ -47,6 +47,9 @@ function normalize(e) {
     S(e.prev_value, 10),
     S(e.setting, 40),
     S(e.reason, 40),
+    S(e.api, 40),
+    I(e.http_status),
+    S(e.err_name, 40),
     S(e.prev_version, 20),
     I(e.duration_ms),
     e.props ? JSON.stringify(e.props).slice(0, 1000) : null,
@@ -57,8 +60,8 @@ const INSERT = `INSERT OR IGNORE INTO events (
   event_id, received_at, ts, schema, event, action, surface, client_id,
   session_id, ext_version, channel, install_age_days, title, show_id,
   imdb_id, media_type, season, item_count, value, prev_value, setting,
-  reason, prev_version, duration_ms, props
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
+  reason, api, http_status, err_name, prev_version, duration_ms, props
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
 
 export default {
   async fetch(req, env) {

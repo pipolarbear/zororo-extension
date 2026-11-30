@@ -70,6 +70,23 @@ npx wrangler d1 execute zororo-telemetry --remote \
 
 SQLite has no `ADD COLUMN IF NOT EXISTS`, so each migration runs exactly once.
 
+## Error context
+
+`error` events carry:
+
+| Field | Values |
+|---|---|
+| `api` | `catalog`, `show.detail`, `movie.detail`, `render.download`, `render.rating`, `render.watched`, `panel.init` |
+| `reason` | `http`, `network`, `bad_json`, `render`, `unexpected` |
+| `http_status` | the response status when one was received |
+| `err_name` | the exception class (`TypeError`, `SyntaxError`, …), never its message |
+
+`action` is `api_error` for transport/HTTP failures and `render_error` for
+exceptions after data loaded.
+
+Error events also carry a `props` JSON object with `err` (truncated message),
+`stack` (truncated frames), `body` (sanitised response snippet), and `online`.
+
 ## Build channel
 
 Events carry `channel` (`store` for packaged builds). `just dev-chrome` leaves

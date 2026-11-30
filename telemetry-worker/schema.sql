@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS events (
   prev_value       TEXT,
   setting          TEXT,
   reason           TEXT,
+  api              TEXT,
+  http_status      INTEGER,
+  err_name         TEXT,
   prev_version     TEXT,
   duration_ms      INTEGER,
   props            TEXT
