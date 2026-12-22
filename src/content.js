@@ -18,6 +18,7 @@ const PANEL_STATE_KEY = "zororoPanelState";
   let episodes = [];
   let seasons = [];
   let posterUrl = null;
+  let themeToggleUpdater = null;
   const pendingDeletions = new Set();
   const sortState = { mode: "date", ascending: false };
   /* @telemetry-start */
@@ -52,6 +53,62 @@ const PANEL_STATE_KEY = "zororoPanelState";
     path.setAttribute("d", "M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 0 0-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 0 0-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 0 0-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 0 0-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 0 0 1.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z");
     svg.appendChild(path);
     return svg;
+  }
+
+  function createSunIcon() {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "24");
+    svg.setAttribute("height", "24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "#fff");
+    svg.setAttribute("stroke-width", "1.9");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const circle = document.createElementNS(ns, "circle");
+    circle.setAttribute("class", "sun-core");
+    circle.setAttribute("cx", "12");
+    circle.setAttribute("cy", "12");
+    circle.setAttribute("r", "4.4");
+    svg.appendChild(circle);
+    for (const [x1, y1, x2, y2] of [
+      [12, 4.8, 12, 2.1], [12, 19.2, 12, 21.9],
+      [4.8, 12, 2.1, 12], [19.2, 12, 21.9, 12],
+      [7.2, 7.2, 5.1, 5.1], [16.8, 7.2, 18.9, 5.1],
+      [7.2, 16.8, 5.1, 18.9], [16.8, 16.8, 18.9, 18.9],
+    ]) {
+      const line = document.createElementNS(ns, "line");
+      line.setAttribute("x1", String(x1));
+      line.setAttribute("y1", String(y1));
+      line.setAttribute("x2", String(x2));
+      line.setAttribute("y2", String(y2));
+      svg.appendChild(line);
+    }
+    return svg;
+  }
+
+  function createMoonIcon() {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "24");
+    svg.setAttribute("height", "24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "#fff");
+    svg.setAttribute("stroke-width", "1.9");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z");
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function createThemeIcon(theme) {
+    return theme === "dark" ? createSunIcon() : createMoonIcon();
   }
 
   // Error-context helpers. They label which request or render step failed and
@@ -617,6 +674,7 @@ const PANEL_STATE_KEY = "zororoPanelState";
     if (document.documentElement) {
       document.documentElement.setAttribute("data-zororo-theme", value);
     }
+    if (themeToggleUpdater) themeToggleUpdater(value);
     try {
       localStorage.setItem(THEME_KEY, value);
     } catch { }
@@ -804,6 +862,31 @@ const PANEL_STATE_KEY = "zororoPanelState";
     titleEl.id = "ororo-dl-title";
     titleEl.textContent = "zororo";
     titleRow.appendChild(titleEl);
+
+    const themeBtn = document.createElement("button");
+    themeBtn.id = "ororo-dl-theme-btn";
+    themeBtn.className = "btn-theme";
+    themeBtn.type = "button";
+    themeToggleUpdater = (theme) => {
+      const value = theme === "dark" ? "dark" : "light";
+      themeBtn.replaceChildren(createThemeIcon(value));
+      const label = value === "dark" ? "Switch to light theme" : "Switch to dark theme";
+      themeBtn.title = label;
+      themeBtn.setAttribute("aria-label", label);
+    };
+    const initialTheme = document.documentElement.getAttribute("data-zororo-theme") || config.theme;
+    themeToggleUpdater(initialTheme);
+    themeBtn.onclick = (e) => {
+      e.stopPropagation();
+      const current = document.documentElement.getAttribute("data-zororo-theme") === "dark" ? "dark" : "light";
+      const next = current === "dark" ? "light" : "dark";
+      applyTheme(next);
+      try { chrome.storage.sync.set({ theme: next }); } catch { }
+      /* @telemetry-start */
+      tel("setting", { setting: "theme", value: next });
+      /* @telemetry-end */
+    };
+    titleRow.appendChild(themeBtn);
 
     const settingsBtn = document.createElement("button");
     settingsBtn.id = "ororo-dl-settings-btn";
