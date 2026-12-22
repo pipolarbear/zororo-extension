@@ -96,17 +96,20 @@ async function render() {
     return;
   }
 
-  const counts = { queued: 0, downloading: 0, completed: 0, failed: 0, cancelled: 0 };
-  for (const item of queue) counts[item.status]++;
+  const counts = { queued: 0, downloading: 0, completed: 0, failed: 0, cancelled: 0, abandoned: 0, unknown: 0 };
+  for (const item of queue) counts[item.status] = (counts[item.status] || 0) + 1;
 
-  summaryEl.textContent =
+  let summary =
     counts.completed + " done \u00b7 " + counts.downloading +
     " downloading \u00b7 " + counts.queued + " queued \u00b7 " + counts.failed + " failed";
+  if (counts.abandoned > 0) summary += " \u00b7 " + counts.abandoned + " abandoned";
+  if (counts.unknown > 0) summary += " \u00b7 " + counts.unknown + " unknown";
+  summaryEl.textContent = summary;
 
   cancelBtn.style.display = counts.queued > 0 ? "block" : "none";
-  cleanBtn.style.display = counts.completed + counts.failed + counts.cancelled > 0 ? "block" : "none";
+  cleanBtn.style.display = counts.completed + counts.failed + counts.cancelled + counts.abandoned + counts.unknown > 0 ? "block" : "none";
 
-  const statusOrder = { downloading: 0, queued: 1, completed: 2, cancelled: 3, failed: 4 };
+  const statusOrder = { downloading: 0, queued: 1, completed: 2, cancelled: 3, abandoned: 4, unknown: 5, failed: 6 };
   const items = [...queue].sort((a, b) => {
     const sa = statusOrder[a.status] ?? 99;
     const sb = statusOrder[b.status] ?? 99;

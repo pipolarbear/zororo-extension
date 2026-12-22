@@ -51,6 +51,94 @@
   white-space: nowrap;
 }
 
+#ororo-dl-panel .subtitle-row .subtitle-info {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin: 0;
+  border-radius: 50%;
+  border: 1.5px solid #f5c518;
+  background: rgba(245, 197, 24, 0.12);
+  color: #f5c518;
+  font: 700 11px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+#ororo-dl-panel .subtitle-row .subtitle-info.visible {
+  display: inline-flex;
+  animation: ororo-prompt-radar 2.6s ease-in-out infinite;
+}
+@keyframes ororo-prompt-radar {
+  0%, 62% { opacity: 0.35; box-shadow: 0 0 0 0 rgba(245, 197, 24, 0); }
+  72%     { opacity: 1;    box-shadow: 0 0 0 3px rgba(245, 197, 24, 0.35); }
+  76%     { opacity: 0.25; box-shadow: 0 0 0 0 rgba(245, 197, 24, 0); }
+  100%    { opacity: 0.35; box-shadow: 0 0 0 0 rgba(245, 197, 24, 0); }
+}
+#ororo-dl-prompt-pop {
+  position: fixed;
+  z-index: 1000000;
+  box-sizing: border-box;
+  padding: 12px;
+  background: #1f2140;
+  border: 1px solid #4b4f7a;
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  color: #e0e0e0;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+}
+#ororo-dl-prompt-pop[hidden] { display: none !important; }
+#ororo-dl-prompt-pop .subtitle-pop-title { font-weight: 700; color: #f5c518; margin-bottom: 4px; font-size: 12px; }
+#ororo-dl-prompt-pop .subtitle-pop-body { color: #d5d5e5; }
+#ororo-dl-prompt-pop .subtitle-pop-managed { color: #9a9ab5; font-size: 11px; margin-top: 6px; }
+#ororo-dl-prompt-pop .subtitle-pop-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+#ororo-dl-prompt-pop .subtitle-pop-open {
+  flex: 1;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: #6c5ce7;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#ororo-dl-prompt-pop .subtitle-pop-open:hover { background: #7d6ff0; }
+#ororo-dl-prompt-pop .subtitle-pop-close {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #aaa;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+#ororo-dl-prompt-pop .subtitle-pop-close:hover { color: #fff; background: #2a2a4e; }
+#ororo-dl-prompt-pop .subtitle-pop-dismiss {
+  display: block;
+  margin-top: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #9a9ab5;
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+#ororo-dl-prompt-pop .subtitle-pop-dismiss:hover { color: #fff; }
+@media (prefers-reduced-motion: reduce) {
+  #ororo-dl-panel .subtitle-row .subtitle-info.visible { animation: none; opacity: 0.95; }
+}
+
 #ororo-dl-panel .season-group {
   display: flex;
   align-items: center;

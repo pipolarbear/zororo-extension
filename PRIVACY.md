@@ -51,9 +51,12 @@ in the Firefox build, and you can turn it off in the options page
 What is sent, and when:
 
 - **Events:** extension install/update and a daily "active" ping; content requests
-  (title, IMDb id, and media type); downloads started, completed, failed or
-  cancelled (title, media type, episode count, season number or list, and — on
-  completion or failure — a duration and an error *category*); **ratings**
+  (title, IMDb id, and media type); download activity — requests/enqueues,
+  already-on-disk skips, retries, and per-video completed, failed, cancelled,
+  abandoned, and tracking-lost outcomes (title, media type, episode/season,
+  attempt, byte counts, timing, normalized reason, error string, and limited
+  state evidence such as last observed download state and recent status
+  deltas for tracking-lost cases); **ratings**
   (title, content id, media type, season number, the star value, and the
   previous value); settings changes (the
   setting name and its new value); feature interactions: translate and IMDb/RT
@@ -62,7 +65,7 @@ What is sent, and when:
   crypto, the Rated tab and its sort/remove, and import/export (no content
   details); panel collapse/expand; review-prompt actions; and error categories
   (auth, free-limit, not-found, API) with the page title, media type, API step,
-  HTTP status, exception class, and truncated error/response details; plus a
+  HTTP status, raw error message, stack, and up to 8 KB of response body; plus a
   one-time event when you disable this.
 - **Identifier:** a **rotating** anonymous id. A random secret is generated and
   stored only on your device; the id sent is an HMAC of that secret with the
@@ -71,8 +74,9 @@ What is sent, and when:
   linked across weeks**. It is never derived from your account or any personal
   data.
 - **Technical fields:** a random id per event, a random id per browser session,
-  the number of days since install, the extension version, and a build channel
-  marker. The receiving endpoint also records its own receipt timestamp.
+  the number of days since install, the extension version, a build channel
+  marker, and a coarse platform/browser family (for example `windows/brave`).
+  The receiving endpoint also records its own receipt timestamp.
 - **Notably NOT sent:** your name, email, or ororo account; your IP is not a
   field we send, though the receiving endpoint (Cloudflare) necessarily sees the
   connection like any web request. Free-text values (e.g. your download folder
@@ -87,12 +91,14 @@ months (730 days), then deleted automatically.
 
 If you enable **Debug → Capture local telemetry diagnostics**, the extension
 keeps a local log of telemetry delivery phases (including error messages and
-HTTP status codes) in `chrome.storage.local`. The last 10 panel errors (API
-step, status, exception class, and truncated message/response details) are also
-kept locally, so a rare failure can still be exported later; when **Anonymous
-usage stats** is enabled, the same details are included in the error event. The
-local logs never leave your device as files, are not part of the usage
-statistics, and are deleted when you uninstall the extension or clear its data.
+HTTP status codes) in `chrome.storage.local`. It also records short
+download-timing samples (state, filename, and bytes received) to diagnose
+browser download-confirmation settings. The last 10 panel errors (API step,
+status, raw error, stack, and up to 8 KB of response body) are also kept
+locally, so a rare failure can still be exported later; when **Anonymous usage
+stats** is enabled, the same details are included in the error event. The local
+logs never leave your device as files, are not part of the usage statistics, and
+are deleted when you uninstall the extension or clear its data.
 **Export diagnostics** saves both logs to a file; after repeated delivery
 failures the extension may also write the delivery log to your Downloads folder
 (at most once per hour).

@@ -33,11 +33,11 @@ WHERE event = 'download'
 GROUP BY 1
 ORDER BY n DESC;
 
--- Download failure reasons.
-SELECT reason, COUNT(*) AS n
+-- Download failures by raw error and API step.
+SELECT api, err, COUNT(*) AS n
 FROM events
 WHERE event = 'download' AND action = 'failed'
-GROUP BY 1
+GROUP BY 1, 2
 ORDER BY n DESC;
 
 -- Version adoption (last 30 days).
@@ -136,29 +136,40 @@ WHERE event = 'rating'
 GROUP BY 1, 2
 ORDER BY n DESC;
 
--- Error breakdown with API context.
-SELECT action,
-       COALESCE(api, '') AS api,
+-- Error breakdown by API step, status and raw error.
+SELECT COALESCE(api, '') AS api,
        COALESCE(http_status, 0) AS status,
-       COALESCE(reason, '') AS reason,
-       COALESCE(err_name, '') AS err_name,
+       COALESCE(err, '') AS err,
        COUNT(*) AS n
 FROM events
 WHERE event = 'error'
   AND COALESCE(channel, 'store') <> 'dev'
-GROUP BY 1, 2, 3, 4, 5
+GROUP BY 1, 2, 3
 ORDER BY n DESC;
 
--- Recent errors with captured message, stack and response snippet.
+-- Recent errors with the raw exception, stack and response snippet.
 SELECT ts,
-       action,
        api,
        http_status,
-       reason,
-       err_name,
-       json_extract(props, '$.err') AS err,
-       json_extract(props, '$.body') AS body
+       err,
+       json_extract(props, '$.body') AS body,
+       json_extract(props, '$.stack') AS stack
 FROM events
 WHERE event = 'error'
+ORDER BY ts DESC
+LIMIT 20;
+
+-- Recent download failures with the raw Chrome error and context.
+SELECT ts,
+       title,
+       season,
+       api,
+       err,
+       json_extract(props, '$.host') AS host,
+       json_extract(props, '$.bytes_received') AS bytes_received,
+       json_extract(props, '$.total_bytes') AS total_bytes,
+       json_extract(props, '$.age_ms') AS age_ms
+FROM events
+WHERE event = 'download' AND action = 'failed'
 ORDER BY ts DESC
 LIMIT 20;

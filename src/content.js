@@ -63,15 +63,24 @@ const PANEL_STATE_KEY = "zororoPanelState";
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ")
       .trim()
-      .slice(0, 200);
+      .slice(0, 8000);
+  }
+
+  function pathOf(url) {
+    try {
+      const u = new URL(url, window.location.href);
+      return u.origin + u.pathname;
+    } catch {
+      return "";
+    }
   }
 
   function errorMeta(err, meta) {
     try {
       if (err && !err.telemetry) {
         err.telemetry = {
-          err: String((err && err.message) || "").slice(0, 160),
-          stack: String((err && err.stack) || "").slice(0, 300),
+          err: `${(err && err.name) || "Error"}: ${(err && err.message) || ""}`.slice(0, 8000),
+          stack: String((err && err.stack) || "").slice(0, 16000),
           online: typeof navigator !== "undefined" ? navigator.onLine : null,
           ...meta,
         };
@@ -84,9 +93,10 @@ const PANEL_STATE_KEY = "zororoPanelState";
     try {
       return await fetch(url, init);
     } catch (e) {
-      throw errorMeta(new TypeError("NETWORK"), {
-        api: label, reason: "network", err_name: String((e && e.name) || ""),
-        err: String((e && e.message) || "network").slice(0, 160),
+      throw errorMeta(e, {
+        api: label,
+        err: `${(e && e.name) || "Error"}: ${(e && e.message) || ""}`.slice(0, 8000),
+        url: pathOf(url),
       });
     }
   }
@@ -97,10 +107,12 @@ const PANEL_STATE_KEY = "zororoPanelState";
       text = await resp.text();
       return JSON.parse(text);
     } catch (e) {
-      throw errorMeta(new SyntaxError("BAD_JSON"), {
-        api: label, reason: "bad_json", http_status: resp.status,
-        err_name: String((e && e.name) || ""),
-        err: String((e && e.message) || "").slice(0, 160),
+      throw errorMeta(e, {
+        api: label,
+        err: `${(e && e.name) || "Error"}: ${(e && e.message) || ""}`.slice(0, 8000),
+        http_status: resp.status,
+        content_type: resp.headers.get("content-type") || "",
+        url: pathOf(resp.url),
         body: bodySnippet(text),
       });
     }
@@ -109,8 +121,20 @@ const PANEL_STATE_KEY = "zororoPanelState";
   async function httpError(label, resp) {
     let body = "";
     try { body = bodySnippet(await resp.text()); } catch { }
-    return errorMeta(new Error("API_" + resp.status), {
-      api: label, reason: "http", http_status: resp.status, body,
+    return errorMeta(new Error("HTTP_" + resp.status), {
+      api: label, err: "HTTP_" + resp.status, http_status: resp.status,
+      content_type: resp.headers.get("content-type") || "",
+      url: pathOf(resp.url), body,
+    });
+  }
+
+  async function statusError(label, resp, code) {
+    let body = "";
+    try { body = bodySnippet(await resp.text()); } catch { }
+    return errorMeta(new Error(code), {
+      api: label, err: code, http_status: resp.status,
+      content_type: resp.headers.get("content-type") || "",
+      url: pathOf(resp.url), body,
     });
   }
 
@@ -118,7 +142,10 @@ const PANEL_STATE_KEY = "zororoPanelState";
     try {
       return await fn();
     } catch (e) {
-      throw errorMeta(e, { api: label, reason: "render", err_name: String((e && e.name) || "") });
+      throw errorMeta(e, {
+        api: label,
+        err: `${(e && e.name) || "Error"}: ${(e && e.message) || ""}`.slice(0, 8000),
+      });
     }
   }
 
@@ -637,6 +664,113 @@ const PANEL_STATE_KEY = "zororoPanelState";
     return window.ZororoI18n.t(getLangPrefix(), key, params);
   }
 
+  // Info icon shown next to "X episodes · Y seasons" when the background
+  // suspects the browser is asking where to save every file.
+  function initPromptHint(subEl) {
+    if (document.getElementById("ororo-dl-prompt-info")) return;
+    const row = subEl && subEl.parentElement;
+    const panel = document.getElementById("ororo-dl-panel");
+    if (!row || !panel) return;
+
+    const btn = document.createElement("button");
+    btn.id = "ororo-dl-prompt-info";
+    btn.type = "button";
+    btn.className = "subtitle-info";
+    btn.textContent = "i";
+    btn.title = t("promptWarnTitle");
+    btn.setAttribute("aria-label", t("promptWarnTitle"));
+    btn.setAttribute("aria-expanded", "false");
+    row.insertBefore(btn, subEl);
+
+    const pop = document.createElement("div");
+    pop.id = "ororo-dl-prompt-pop";
+    pop.className = "subtitle-pop";
+    pop.hidden = true;
+    const title = document.createElement("div");
+    title.className = "subtitle-pop-title";
+    title.textContent = t("promptWarnTitle");
+    const body = document.createElement("div");
+    body.className = "subtitle-pop-body";
+    body.textContent = t("promptWarnBody");
+    const managed = document.createElement("div");
+    managed.className = "subtitle-pop-managed";
+    managed.textContent = t("promptWarnManaged");
+    const actions = document.createElement("div");
+    actions.className = "subtitle-pop-actions";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "subtitle-pop-open";
+    open.textContent = t("promptWarnOpen");
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "subtitle-pop-close";
+    close.textContent = "\u00d7";
+    close.title = t("promptWarnClose");
+    close.setAttribute("aria-label", t("promptWarnClose"));
+    const dismiss = document.createElement("button");
+    dismiss.type = "button";
+    dismiss.className = "subtitle-pop-dismiss";
+    dismiss.textContent = t("promptWarnDismiss");
+    actions.appendChild(open);
+    actions.appendChild(close);
+    pop.appendChild(title);
+    pop.appendChild(body);
+    pop.appendChild(managed);
+    pop.appendChild(actions);
+    pop.appendChild(dismiss);
+    panel.appendChild(pop);
+
+    let visible = false;
+    function closePop() {
+      pop.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+    }
+    function openPop() {
+      if (!visible) return;
+      pop.hidden = false;
+      const r = btn.getBoundingClientRect();
+      const width = Math.min(280, Math.max(220, window.innerWidth - 24));
+      const left = Math.min(Math.max(8, r.left - 8), window.innerWidth - width - 8);
+      pop.style.width = width + "px";
+      pop.style.left = left + "px";
+      pop.style.top = (r.bottom + 8) + "px";
+      btn.setAttribute("aria-expanded", "true");
+    }
+    function apply(show) {
+      visible = show === true;
+      btn.classList.toggle("visible", visible);
+      if (!visible) closePop();
+    }
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      if (pop.hidden) openPop();
+      else closePop();
+    };
+    open.onclick = (e) => {
+      e.stopPropagation();
+      try { chrome.runtime.sendMessage({ type: "open-download-settings" }); } catch { }
+      closePop();
+    };
+    close.onclick = (e) => { e.stopPropagation(); closePop(); };
+    dismiss.onclick = (e) => {
+      e.stopPropagation();
+      try { chrome.storage.local.set({ downloadPromptHint: false }); } catch { }
+      apply(false);
+      closePop();
+    };
+    pop.addEventListener("click", (e) => e.stopPropagation());
+    document.addEventListener("click", (e) => {
+      if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) closePop();
+    }, true);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop(); });
+    panel.addEventListener("scroll", () => { if (!pop.hidden) closePop(); }, { passive: true });
+
+    chrome.storage.local.get({ downloadPromptHint: false }, (d) => apply(d.downloadPromptHint === true));
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.downloadPromptHint) apply(changes.downloadPromptHint.newValue === true);
+    });
+  }
+
   if (isShow || isMovie) {
     initContentPanel();
   }
@@ -867,14 +1001,14 @@ const PANEL_STATE_KEY = "zororoPanelState";
     try {
       const resp = await apiFetch("catalog", "/api/v2/shows", { credentials: "include" });
       if (!resp.ok) {
-        if (resp.status === 401) throw new Error("AUTH_FAILED");
-        if (resp.status === 402) throw new Error("FREE_LIMIT");
+        if (resp.status === 401) throw await statusError("catalog", resp, "AUTH_FAILED");
+        if (resp.status === 402) throw await statusError("catalog", resp, "FREE_LIMIT");
         throw await httpError("catalog", resp);
       }
       const data = await readJson(resp, "catalog");
       const shows = data.shows || [];
       const show = shows.find((s) => slugify(s.name) === slug) || shows[0];
-      if (!show) throw new Error("SHOW_NOT_FOUND");
+      if (!show) throw errorMeta(new Error("SHOW_NOT_FOUND"), { api: "catalog", err: "SHOW_NOT_FOUND" });
       showId = show.id;
       showName = show.name;
 
@@ -895,6 +1029,7 @@ const PANEL_STATE_KEY = "zororoPanelState";
       seasons = Array.from(seasonSet).sort((a, b) => a - b);
 
       subEl.textContent = t("episodesCount", { count: episodes.length, seasons: seasons.length });
+      initPromptHint(subEl);
       await step("render.download", () => renderDownloadSection(bodyEl, titleEl, subEl, watchedEl, statusBar, errorEl));
       await step("render.rating", () => refreshGlobalRating("show_" + showId, showId));
       await step("render.watched", async () => {
@@ -912,43 +1047,38 @@ const PANEL_STATE_KEY = "zororoPanelState";
         SHOW_NOT_FOUND: t("showNotFound"),
       };
       const meta = (err && err.telemetry) || null;
-      const detail = {
-        err: (meta && meta.err) || String((err && err.message) || "").slice(0, 160),
-        stack: (meta && meta.stack) || String((err && err.stack) || "").slice(0, 300),
+      const errText = (meta && meta.err) ||
+        `${(err && err.name) || "Error"}: ${(err && err.message) || ""}`.slice(0, 8000);
+      const props = {
+        stack: (meta && meta.stack) || String((err && err.stack) || "").slice(0, 16000),
         body: (meta && meta.body) || "",
+        content_type: (meta && meta.content_type) || "",
+        url: (meta && meta.url) || "",
         online: typeof navigator !== "undefined" ? navigator.onLine : null,
       };
-      const action =
-        err.message === "AUTH_FAILED" ? "auth_failed" :
-        err.message === "FREE_LIMIT" ? "free_limit" :
-        err.message === "SHOW_NOT_FOUND" ? "show_not_found" :
-        !meta ? "unexpected_error" :
-        meta.reason === "render" ? "render_error" : "api_error";
+      const api = meta ? meta.api : "panel.init";
+      const status = meta ? meta.http_status : undefined;
       logPanelError({
         surface: "ororo",
         media_type: "show",
         title: showName || slug || "",
         slug,
         show_id: showId == null ? "" : String(showId),
-        action,
-        api: meta ? meta.api : "panel.init",
-        reason: meta ? meta.reason : "unexpected",
-        http_status: meta ? meta.http_status : null,
-        err_name: meta ? meta.err_name : String((err && err.name) || ""),
-        ...detail,
+        api,
+        http_status: status || null,
+        err: errText,
+        ...props,
       });
       /* @telemetry-start */
       tel("error", {
-        action,
         surface: "ororo",
         title: showName || slug || "",
         media_type: "show",
         show_id: showId == null ? "" : String(showId),
-        api: meta ? meta.api : "panel.init",
-        reason: meta ? meta.reason : "unexpected",
-        http_status: meta ? meta.http_status : undefined,
-        err_name: meta ? meta.err_name : String((err && err.name) || ""),
-        props: detail,
+        api,
+        http_status: status,
+        err: errText,
+        props,
       });
       /* @telemetry-end */
       errorEl.textContent = msgs[err.message] || t("loadFailed") + ": " + err.message;
@@ -961,8 +1091,8 @@ const PANEL_STATE_KEY = "zororoPanelState";
     try {
       const resp = await apiFetch("catalog", "/api/v2/shows", { credentials: "include" });
       if (!resp.ok) {
-        if (resp.status === 401) throw new Error("AUTH_FAILED");
-        if (resp.status === 402) throw new Error("FREE_LIMIT");
+        if (resp.status === 401) throw await statusError("catalog", resp, "AUTH_FAILED");
+        if (resp.status === 402) throw await statusError("catalog", resp, "FREE_LIMIT");
         throw await httpError("catalog", resp);
       }
       const data = await readJson(resp, "catalog");
@@ -989,42 +1119,38 @@ const PANEL_STATE_KEY = "zororoPanelState";
         FREE_LIMIT: t("freeLimit"),
       };
       const meta = (err && err.telemetry) || null;
-      const detail = {
-        err: (meta && meta.err) || String((err && err.message) || "").slice(0, 160),
-        stack: (meta && meta.stack) || String((err && err.stack) || "").slice(0, 300),
+      const errText = (meta && meta.err) ||
+        `${(err && err.name) || "Error"}: ${(err && err.message) || ""}`.slice(0, 8000);
+      const props = {
+        stack: (meta && meta.stack) || String((err && err.stack) || "").slice(0, 16000),
         body: (meta && meta.body) || "",
+        content_type: (meta && meta.content_type) || "",
+        url: (meta && meta.url) || "",
         online: typeof navigator !== "undefined" ? navigator.onLine : null,
       };
-      const action =
-        err.message === "AUTH_FAILED" ? "auth_failed" :
-        err.message === "FREE_LIMIT" ? "free_limit" :
-        !meta ? "unexpected_error" :
-        meta.reason === "render" ? "render_error" : "api_error";
+      const api = meta ? meta.api : "panel.init";
+      const status = meta ? meta.http_status : undefined;
       logPanelError({
         surface: "ororo",
         media_type: "movie",
         title: showName || slug || "",
         slug,
         show_id: showId == null ? "" : String(showId),
-        action,
-        api: meta ? meta.api : "panel.init",
-        reason: meta ? meta.reason : "unexpected",
-        http_status: meta ? meta.http_status : null,
-        err_name: meta ? meta.err_name : String((err && err.name) || ""),
-        ...detail,
+        api,
+        http_status: status || null,
+        err: errText,
+        ...props,
       });
       /* @telemetry-start */
       tel("error", {
-        action,
         surface: "ororo",
         title: showName || slug || "",
         media_type: "movie",
         show_id: showId == null ? "" : String(showId),
-        api: meta ? meta.api : "panel.init",
-        reason: meta ? meta.reason : "unexpected",
-        http_status: meta ? meta.http_status : undefined,
-        err_name: meta ? meta.err_name : String((err && err.name) || ""),
-        props: detail,
+        api,
+        http_status: status,
+        err: errText,
+        props,
       });
       /* @telemetry-end */
       errorEl.textContent = msgs[err.message] || t("loadFailed") + ": " + err.message;
@@ -1509,7 +1635,7 @@ const PANEL_STATE_KEY = "zororoPanelState";
 
       try {
         chrome.runtime.sendMessage(
-          { type: "start-download", showName: showName, episodes: resolved },
+          { type: "start-download", showName: showName, showId: showId == null ? "" : String(showId), episodes: resolved },
           (resp) => {
             if (chrome.runtime.lastError) {
               errorEl.textContent = t("extensionError");
@@ -1547,6 +1673,7 @@ const PANEL_STATE_KEY = "zororoPanelState";
       season: ep.season,
       number: ep.number,
       name: ep.name,
+      episodeId: ep.id,
       downloadUrl: data.download_url,
       subtitles: (data.subtitles || []).map((s) => ({
         lang: s.lang,

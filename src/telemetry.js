@@ -29,9 +29,9 @@
   const SESSION_KEY = "telemetrySessionId";
 
   const OUTBOX_MAX = 500;
-  const OUTBOX_MAX_CHARS = 256 * 1024;
+  const OUTBOX_MAX_CHARS = 1024 * 1024;
   const BATCH_MAX = 50;
-  const BATCH_MAX_CHARS = 28 * 1024;
+  const BATCH_MAX_CHARS = 64 * 1024;
   const MAX_PER_MINUTE = 60;
   const FLUSH_ALARM = "telemetry-flush";
   const FLUSH_DELAY_MS = 2000;
@@ -218,11 +218,38 @@
     }
   }
 
+  // Coarse OS/browser family so failures can be segmented by platform.
+  let platformCache = null;
+  async function platformTag() {
+    if (platformCache) return platformCache;
+    try {
+      const ua = navigator.userAgent || "";
+      const pf = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+      let os = "other";
+      if (/Win/i.test(pf)) os = "windows";
+      else if (/Mac/i.test(pf)) os = "macos";
+      else if (/CrOS/i.test(ua)) os = "chromeos";
+      else if (/Android/i.test(ua)) os = "android";
+      else if (/Linux/i.test(pf)) os = "linux";
+      let br = "chrome";
+      if (/Edg\//.test(ua)) br = "edge";
+      else if (/OPR\//.test(ua)) br = "opera";
+      else if (/Firefox\//.test(ua)) br = "firefox";
+      else {
+        try { if (navigator.brave && await navigator.brave.isBrave()) br = "brave"; } catch { }
+      }
+      platformCache = os + "/" + br;
+    } catch {
+      platformCache = "unknown";
+    }
+    return platformCache;
+  }
+
   async function buildPayload(event, fields) {
     const now = new Date();
     const week = isoWeekKey(now);
-    const [client_id, session_id, install_age_days] = await Promise.all([
-      weeklyId(week), sessionId(), installedAgeDays(),
+    const [client_id, session_id, install_age_days, platform] = await Promise.all([
+      weeklyId(week), sessionId(), installedAgeDays(), platformTag(),
     ]);
     const f = { ...fields };
     // Legacy call sites still send `count`; the schema renamed it item_count.
@@ -254,6 +281,7 @@
       ext_version: chrome.runtime.getManifest().version,
       install_age_days,
       channel: CHANNEL,
+      platform,
     };
   }
 

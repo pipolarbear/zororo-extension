@@ -26,9 +26,9 @@ const DEFAULTS = {
 /* @telemetry-start */
 let lastConfig = null;
 async function exportDiagnostics() {
-  const { telemetryDiag = [], panelErrors = [] } =
-    await chrome.storage.local.get({ telemetryDiag: [], panelErrors: [] });
-  const payload = { exportedAt: new Date().toISOString(), telemetryDiag, panelErrors };
+  const { telemetryDiag = [], panelErrors = [], downloadProbe = [] } =
+    await chrome.storage.local.get({ telemetryDiag: [], panelErrors: [], downloadProbe: [] });
+  const payload = { exportedAt: new Date().toISOString(), telemetryDiag, panelErrors, downloadProbe };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -392,6 +392,14 @@ function bindAutoSave() {
   }
   const diagBtn = document.getElementById("export-diag-btn");
   if (diagBtn) diagBtn.addEventListener("click", exportDiagnostics);
+  const resetHintBtn = document.getElementById("reset-download-hint-btn");
+  if (resetHintBtn) {
+    resetHintBtn.addEventListener("click", async () => {
+      try { await chrome.storage.local.set({ downloadPromptHint: false }); } catch { }
+      resetHintBtn.textContent = "Hint cleared";
+      setTimeout(() => { resetHintBtn.textContent = "Reset download hint"; }, 1500);
+    });
+  }
   /* @telemetry-end */
 }
 

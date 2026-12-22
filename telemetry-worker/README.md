@@ -72,20 +72,23 @@ SQLite has no `ADD COLUMN IF NOT EXISTS`, so each migration runs exactly once.
 
 ## Error context
 
-`error` events carry:
+`error` events carry the raw cause, not a category:
 
 | Field | Values |
 |---|---|
-| `api` | `catalog`, `show.detail`, `movie.detail`, `render.download`, `render.rating`, `render.watched`, `panel.init` |
-| `reason` | `http`, `network`, `bad_json`, `render`, `unexpected` |
+| `api` | `catalog`, `show.detail`, `movie.detail`, `download.video`, `download.subtitle`, `render.*`, `panel.init` |
+| `err` | the raw error string: `AUTH_FAILED`, `HTTP_502`, `TypeError: Cannot read properties of undefined`, `NETWORK_FAILED`, … |
 | `http_status` | the response status when one was received |
-| `err_name` | the exception class (`TypeError`, `SyntaxError`, …), never its message |
+| `platform` | `windows/brave`, `linux/brave`, `macos/chrome`, … |
+| `props` | `stack`, `body` (up to 8 KB), `content_type`, `url` (path only), `host`, `bytes_received`, `total_bytes`, `age_ms`, `queue_id`, `episode`, `online` |
 
-`action` is `api_error` for transport/HTTP failures and `render_error` for
-exceptions after data loaded.
+There is no stored `reason` bucket or `err_name` column. Categories are derived
+from `err`, `http_status` and byte counts at query time, so a new error string
+is never silently mapped to `unknown`.
 
-Error events also carry a `props` JSON object with `err` (truncated message),
-`stack` (truncated frames), `body` (sanitised response snippet), and `online`.
+Download failures use the same `err` field with Chrome's own enum
+(`NETWORK_FAILED`, `USER_CANCELED`, `SERVER_BAD_CONTENT`, …), which is the
+complete error the downloads API exposes.
 
 ## Build channel
 

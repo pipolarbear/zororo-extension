@@ -12,7 +12,7 @@ const EVENTS = new Set([
 ]);
 
 const MAX_BATCH = 50;
-const MAX_BODY = 32 * 1024;
+const MAX_BODY = 128 * 1024;
 const MAX_STR = 300;
 
 const S = (v, max = MAX_STR) =>
@@ -36,6 +36,7 @@ function normalize(e) {
     S(e.session_id, 40),
     S(e.ext_version, 20),
     S(e.channel, 10),
+    S(e.platform, 20),
     I(e.install_age_days),
     S(e.title, 200),
     S(e.show_id, 40),
@@ -43,25 +44,26 @@ function normalize(e) {
     S(e.media_type, 20),
     /^[0-9,]{1,200}$/.test(e.season ?? "") ? e.season : null,
     I(e.item_count),
+    I(e.skipped_count),
     S(e.value, 100),
     S(e.prev_value, 10),
     S(e.setting, 40),
     S(e.reason, 40),
     S(e.api, 40),
     I(e.http_status),
-    S(e.err_name, 40),
+    S(e.err, 8000),
     S(e.prev_version, 20),
     I(e.duration_ms),
-    e.props ? JSON.stringify(e.props).slice(0, 1000) : null,
+    e.props ? JSON.stringify(e.props).slice(0, 16000) : null,
   ];
 }
 
 const INSERT = `INSERT OR IGNORE INTO events (
   event_id, received_at, ts, schema, event, action, surface, client_id,
-  session_id, ext_version, channel, install_age_days, title, show_id,
-  imdb_id, media_type, season, item_count, value, prev_value, setting,
-  reason, api, http_status, err_name, prev_version, duration_ms, props
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
+  session_id, ext_version, channel, platform, install_age_days, title, show_id,
+  imdb_id, media_type, season, item_count, skipped_count, value, prev_value, setting,
+  reason, api, http_status, err, prev_version, duration_ms, props
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
 
 export default {
   async fetch(req, env) {
